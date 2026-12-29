@@ -1,7 +1,7 @@
 # Phase 03 — Local model and performance feasibility
 
-**Document revision:** 1.2  
-**Status:** In progress — pinned CPU graph probes pass; the initial real-image recognizer-only baseline is recorded separately from detection  
+**Document revision:** 1.3
+**Status:** In progress — pinned CPU graph probes, recognizer-only baseline, and exploratory full-image detector/recognizer evaluation are recorded
 **Prerequisites:** Phases 00, 01, and 02
 
 ## Objective
@@ -51,4 +51,14 @@ The recognition graph exposes 18,710 output classes while its pinned inference Y
 
 Mapping evidence is the pinned [PP-OCRv6 small-recognizer training configuration](https://github.com/PaddlePaddle/PaddleOCR/blob/b03f46425e8ff4442b268ce449e3eef758146cd4/configs/rec/PP-OCRv6/PP-OCRv6_small_rec.yml) and [PaddleOCR CTC decoder](https://github.com/PaddlePaddle/PaddleOCR/blob/fa30849b01ef78073c775cccb6c29bb43415cf3e/ppocr/postprocess/rec_postprocess.py). The exported ONNX repository's inference YAML omits `use_space_char`, which caused the earlier ambiguity.
 
-Phase 03 remains open. Remaining evidence includes DB detector postprocessing and end-to-end detection/recognition metrics, image-condition analysis, enhancement/restoration comparisons, false-completion evaluation, representative worst-case/resource benchmarks, and controlled minimum-hardware measurements. Numeric quality/performance gates still require owner approval after the baselines. No production model, restoration method, or completion candidate is approved by the current probes.
+### Full-image detector and recognizer evaluation
+
+`scripts\Test.ps1 -Phase03EndToEnd` runs the pinned detector and recognizer over every selected source image, without ground-truth crops. The detector ONNX graph has dynamic spatial input dimensions; `1x3x736x736` is the recorded synthetic probe shape, not a fixed graph constraint. The real-image path follows the pinned `DetResizeForTest` defaults: resize the short side to at least 736, cap the long side at 4,000, round both dimensions to multiples of 32, then apply the configured BGR normalization. The exact upstream configuration and resize-source revisions are recorded in `eng\phase03-models.json`.
+
+The DB postprocessor uses the pinned PP-OCRv6 thresholds (`thresh=0.2`, `box_thresh=0.45`, `max_candidates=3000`, `unclip_ratio=1.4`) with quadrilateral output. Ground-truth text lines and detections are matched one-to-one at polygon IoU 0.5. Illegible/empty ground-truth regions are ignored for false-positive counts. End-to-end line exact match and character error use every eligible ground-truth line; a missed detection contributes an empty prediction (all its characters are deletions). A separate exact-match rate is reported for matched lines only. The test records aggregate counts/metrics and latency/resource data, never OCR strings or image payloads. These are exploratory measurements, not owner-approved gates.
+
+The corrected full-image run `2354d9cadee54123a7c5c40833d8f29b` (suite `TextualImage.Phase03EndToEnd` 0.1.0; TRX `artifacts\trx\2cc57c4423c244419301f6cfc00ca88b.trx`) passed on the 190-image subset. Among 8,238 eligible ground-truth lines, it recorded 4,691 true positives, 2,127 false positives, and 3,547 false negatives (267 detections overlapped ignored regions). Detection precision was 68.80%, recall 56.94%, and F1 62.31%. End-to-end line exact match was 32.13%; matched-line exact match was 56.43%; end-to-end CER was 45.46%. This result is limited to this corpus, pinned model/configuration, and matching protocol; it is not an approved quality threshold or a product capability claim.
+
+Per-image detection latency was 882 ms median / 1,076 ms P95; recognition latency per detected crop was 43.67 ms / 56.94 ms; total pipeline latency per image was 2,351 ms / 5,089 ms. Process working set was 1,069,985,792 bytes and peak working set was 1,424,572,416 bytes. The run lasted 8 minutes 23 seconds on Windows 11 build 26300, an Intel Core i5-12500H, 8,191,934,464 bytes RAM, .NET 10.0.16, and ONNX Runtime 1.32.0 CPU. This is one uncontrolled feasibility run, not a minimum-hardware or release benchmark. The first full-image attempt failed because the graph-probe tensor dimensions had been mistaken for fixed model dimensions; that failed result remains in the append-only evidence ledger, and the successful rerun uses dynamic spatial input.
+
+Phase 03 remains open. Remaining evidence includes image-condition analysis, enhancement/restoration comparisons, false-completion evaluation, representative worst-case/resource benchmarks, and controlled minimum-hardware measurements. Numeric quality/performance gates still require owner approval after the baselines. No production model, restoration method, or completion candidate is approved by the current probes.

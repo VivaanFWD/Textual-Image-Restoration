@@ -1,11 +1,12 @@
 param(
     [switch]$Phase03,
-    [switch]$Phase03RealImages
+    [switch]$Phase03RealImages,
+    [switch]$Phase03EndToEnd
 )
 
 $ErrorActionPreference = 'Stop'
-if ($Phase03 -and $Phase03RealImages) {
-    throw 'Choose either -Phase03 or -Phase03RealImages.'
+if (@($Phase03, $Phase03RealImages, $Phase03EndToEnd).Where({ $_ }).Count -gt 1) {
+    throw 'Choose only one Phase 03 test mode.'
 }
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $artifacts = Join-Path $root 'artifacts'
@@ -15,7 +16,9 @@ $trxPath = Join-Path $trxDirectory "$runId.trx"
 $environmentPath = Join-Path $artifacts "$runId.environment.json"
 $ledgerPath = Join-Path $artifacts 'test-evidence.sqlite'
 $manifestPath = Join-Path $root 'tools\TextualImage.TestEvidence\bin\Debug\net10.0\version-manifest.json'
-$casesPath = if ($Phase03RealImages) {
+$casesPath = if ($Phase03EndToEnd) {
+    Join-Path $root 'eng\phase03-end-to-end-test-cases.json'
+} elseif ($Phase03RealImages) {
     Join-Path $root 'eng\phase03-real-image-test-cases.json'
 } elseif ($Phase03) {
     Join-Path $root 'eng\phase03-test-cases.json'
@@ -111,7 +114,7 @@ $environment = [ordered]@{
     total_ram_bytes = $ramBytes
 }
 $testFilter = 'FullyQualifiedName!~Phase03'
-if ($Phase03 -or $Phase03RealImages) {
+if ($Phase03 -or $Phase03RealImages -or $Phase03EndToEnd) {
     $modelRoot = Join-Path $artifacts 'models\phase03'
     $modelManifestPath = Join-Path $root 'eng\phase03-models.json'
     $modelManifest = Get-Content -LiteralPath $modelManifestPath -Raw | ConvertFrom-Json
@@ -135,6 +138,7 @@ if ($Phase03 -or $Phase03RealImages) {
                 sha256 = $actualHash
                 size_bytes = (Get-Item -LiteralPath $modelPath).Length
                 input_shape_nchw = $model.input_shape_nchw
+                input_shape_mode = $model.input_shape_mode
             }
         }
     )
@@ -164,6 +168,8 @@ if ($Phase03 -or $Phase03RealImages) {
         candidate_status = $modelManifest.candidate_status
         runtime = $modelManifest.runtime
         recognizer_output_mapping = $modelManifest.recognizer_output_mapping
+        detector_preprocessing = $modelManifest.detector_preprocessing
+        detector_postprocessing = $modelManifest.detector_postprocessing
         models = $verifiedModels
         configuration_files = $verifiedConfigurations
     }
@@ -173,7 +179,7 @@ if ($Phase03 -or $Phase03RealImages) {
         $testFilter = 'FullyQualifiedName~Phase03ModelProbeTests'
     }
 }
-if ($Phase03RealImages) {
+if ($Phase03RealImages -or $Phase03EndToEnd) {
     $datasetRoot = Join-Path $artifacts 'datasets\hiertext-test-2024'
     $datasetManifestPath = Join-Path $root 'eng\phase03-datasets.json'
     $datasetManifest = Get-Content -LiteralPath $datasetManifestPath -Raw | ConvertFrom-Json
@@ -228,7 +234,11 @@ if ($Phase03RealImages) {
         subset_content_sha256 = $datasetManifest.subset_manifest.content_sha256
     }
     $env:TEXTUALIMAGE_PHASE03_DATASET_ROOT = $datasetRoot
-    $testFilter = 'FullyQualifiedName~Phase03RecognitionEvaluationTests'
+    if ($Phase03RealImages) {
+        $testFilter = 'FullyQualifiedName~Phase03RecognitionEvaluationTests.Recognizer_EvaluatesLicensedGroundTruthWordCrops'
+    } else {
+        $testFilter = 'FullyQualifiedName~Phase03RecognitionEvaluationTests.DetectorAndRecognizer_EvaluatesFullImages'
+    }
 }
 $environment['native_dependency_build'] = if (Test-Path -LiteralPath $sqlCipherBuildInfoPath) {
     Get-Content -LiteralPath $sqlCipherBuildInfoPath -Raw | ConvertFrom-Json

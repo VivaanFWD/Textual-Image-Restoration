@@ -172,7 +172,9 @@
       "textualimage.core": {
         "type": "Project",
         "dependencies": {
-          "Microsoft.ML.OnnxRuntime": "[1.32.0, )"
+          "Microsoft.ML.OnnxRuntime": "[1.32.0, )",
+          "OpenCvSharp4": "[4.11.0.20250507, )",
+          "OpenCvSharp4.runtime.win": "[4.11.0.20250507, )"
         }
       },
       "textualimage.testevidence": {

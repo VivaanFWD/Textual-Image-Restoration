@@ -18,7 +18,9 @@
       "textualimage.core": {
         "type": "Project",
         "dependencies": {
-          "Microsoft.ML.OnnxRuntime": "[1.32.0, )"
+          "Microsoft.ML.OnnxRuntime": "[1.32.0, )",
+          "OpenCvSharp4": "[4.11.0.20250507, )",
+          "OpenCvSharp4.runtime.win": "[4.11.0.20250507, )"
         }
       },
       "Microsoft.ML.OnnxRuntime": {
@@ -29,6 +31,18 @@
         "dependencies": {
           "Microsoft.ML.OnnxRuntime.Managed": "1.32.0"
         }
+      },
+      "OpenCvSharp4": {
+        "type": "CentralTransitive",
+        "requested": "[4.11.0.20250507, )",
+        "resolved": "4.11.0.20250507",
+        "contentHash": "j/R+G6xGC5IV2wGRU0/GF5qG/FrP+Uxp8dmNnXFlIdiw8Gfo4mtvKcBOBfS/bn4pP/7FNHLFX/xvMtgPJeDjAA=="
+      },
+      "OpenCvSharp4.runtime.win": {
+        "type": "CentralTransitive",
+        "requested": "[4.11.0.20250507, )",
+        "resolved": "4.11.0.20250507",
+        "contentHash": "3PxMXyzR+pkL9UOx2PiBjZm+/iyCIu5D6OlA1sq9MH7oWrfvVnCXJlUYhIJv67F7SLUwUuGwXDIQBfdsL/54lg=="
       }
     }
   }

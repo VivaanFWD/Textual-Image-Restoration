@@ -3,7 +3,7 @@
     <ApplicationVersion>0.1.0</ApplicationVersion>
     <ApiProtocolVersion>1.0</ApiProtocolVersion>
     <DatabaseSchemaVersion>0</DatabaseSchemaVersion>
-    <DocumentSetRevision>2.2</DocumentSetRevision>
+    <DocumentSetRevision>2.4</DocumentSetRevision>
     <Version>$(ApplicationVersion)</Version>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <Deterministic>true</Deterministic>

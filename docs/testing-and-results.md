@@ -1,14 +1,14 @@
 # Testing strategy and durable result records
 
-**Document revision:** 1.6  
+**Document revision:** 1.7
 **Application version:** 0.1.0 (engineering scaffold)  
-**Status:** Phase 02 foundation gates passed; Phase 03 synthetic graph probes and a separate real-image recognizer baseline are recorded; detection/product quality remains untested
+**Status:** Phase 02 foundation gates passed; Phase 03 graph probes, recognition-only baseline, and exploratory full-image detector/recognizer metrics are recorded; product quality remains untested
 
 ## Mandatory record-every-result policy
 
 Every test case that is selected for a test run must produce a durable result record. This includes pass, fail, error, skipped, blocked, and not-run outcomes; a skipped/not-run result must state why. A rerun is a new immutable attempt and must never overwrite a previous result. Aggregate summaries are useful views but are not a substitute for individual case records.
 
-Never report unexecuted tests as passing. The base suite covers build-manifest, test-evidence ledger, SQLCipher provider, and bounded model-input validation. The Phase 03 graph suite uses synthetic tensors. A separate Phase 03 real-image case evaluates the recognizer only on rights-matched HierText ground-truth word crops; it does not exercise text detection or the end-to-end pipeline.
+Never report unexecuted tests as passing. The base suite covers build-manifest, test-evidence ledger, SQLCipher provider, bounded model-input validation, CTC decoding, and synthetic detector postprocessing. The Phase 03 graph suite uses synthetic tensors. A separate Phase 03 real-image case evaluates the recognizer only on rights-matched HierText ground-truth word crops; the full-image suite separately exercises detection and recognition.
 
 ## Current foundation evidence
 
@@ -20,13 +20,21 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Test.ps1
 
 The script restores in locked mode, builds the solution, runs xUnit, retains the TRX artifact, and imports each registered test case into `artifacts\test-evidence.sqlite`. The ledger is plain SQLite containing test metadata only; it is not the production encrypted database. Ledger schema v2 adds per-test completion timestamps through a transactional migration from v1. Previous result rows remain intact, and update/delete triggers enforce append-only run and result records.
 
-The current base suite is version 0.5.0 and includes six registered cases. Its latest passing run is `f45c1cf9af624fd48711e5f61451874b` (TRX `artifacts\trx\02e09d8f9a014bc7839ef8d3a2f41bd7.trx`). The Phase 03 graph suite (0.1.0) records one detector and one recognizer CPU graph probe; its final passing run is `50a83a981ad74960a45f5959ff5a66d9` (TRX `artifacts\trx\374f43b0f42e42a78e48ac8e07d737b0.trx`). The separate real-image suite (0.2.0) records recognition-only metrics for the pinned 190-image rights-matched subset with the verified CTC space mapping; its latest passing run is `401f1e7174d8479f8ac96f7f8c878f9e` (TRX `artifacts\trx\13e61381d9c54cbda60ea9c654ef0631.trx`). All suites use the append-only ledger and sanitized TRX artifacts. The graph probes do not establish OCR accuracy, and the real-image recognizer case bypasses detection; neither establishes end-to-end accuracy, product quality, model suitability, or security readiness. Earlier failed shape-validation attempts and all other reruns remain in the ledger.
+The base suite is version 0.6.0 and includes seven registered cases. Its latest passing run is `44806bc36246474892b8edf9ede648d4` (TRX `artifacts\trx\0d48b52de4c34478875ceeafe850f257.trx`). The Phase 03 graph suite (0.1.0) records one detector and one recognizer CPU graph probe; its final passing run is `50a83a981ad74960a45f5959ff5a66d9` (TRX `artifacts\trx\374f43b0f42e42a78e48ac8e07d737b0.trx`). The separate real-image suite (0.2.0) records recognition-only metrics for the pinned 190-image rights-matched subset with the verified CTC space mapping; its latest passing run is `401f1e7174d8479f8ac96f7f8c878f9e` (TRX `artifacts\trx\13e61381d9c54cbda60ea9c654ef0631.trx`). The full-image suite (0.1.0) passed run `2354d9cadee54123a7c5c40833d8f29b` (TRX `artifacts\trx\2cc57c4423c244419301f6cfc00ca88b.trx`) over all 190 images; its aggregate metrics are detailed under Phase 03 in the feasibility report. All suites use the append-only ledger and sanitized TRX artifacts. These feasibility runs do not establish product quality, release thresholds, model suitability, or security readiness. Earlier failed attempts and all other reruns remain in the ledger.
 
 Run the bounded real-image baseline only after the pinned model configs and local dataset subset are present:
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Test.ps1 -Phase03RealImages
 ```
+
+Run the separately versioned full-image evaluation on the same verified local corpus with:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Test.ps1 -Phase03EndToEnd
+```
+
+The full-image suite uses dynamic detector input with the pinned PaddleOCR resize defaults and DB postprocessing. It one-to-one matches detected quadrilaterals to eligible ground-truth lines at polygon IoU 0.5, ignores illegible/empty regions for false-positive counts, and treats unmatched eligible lines as empty predictions for end-to-end exact match/CER. It stores aggregate metrics only, never OCR strings or image payloads. The initial attempt using the graph-probe dimensions as a fixed input failed and remains recorded; the corrected run follows the model's dynamic spatial input.
 
 The runner verifies the pinned model/config, annotation, subset-manifest, and per-image hashes before test execution. The test emits aggregate counts, word exact-match rate, character error rate, printed/handwritten aggregates, inference latency, and process memory. It does not emit OCR predictions/reference strings or include the image payloads in the ledger/TRX.
 
@@ -65,7 +73,7 @@ Do not persist raw user images, OCR text, keys, passphrases, secrets, or persona
 
 - Use an append-only structured local ledger (implemented as plain SQLite for non-sensitive test metadata) with schema versioning and transactionally stored run/per-case rows. The online-backup CLI and integrity/schema/row-count checks are implemented and tested for this metadata ledger; production user-data backup/restore and CI archival remain unimplemented.
 - Before ingestion, `scripts\Test.ps1` removes test host/user/workspace path metadata from newly generated TRX artifacts while preserving test outcomes and metrics. Older immutable TRX artifacts predate this sanitization and may contain host/path metadata; they are retained as historical evidence.
-- The previous verified schema-v2 evidence backup `artifacts\test-evidence-phase03-real-image-verified-backup.sqlite` contains 22 runs and 62 per-case results. The latest verified backup is `artifacts\test-evidence-phase03-ctc-space-mapped-backup.sqlite`; it contains 24 runs and 69 per-case results and passed the backup tool's schema/row-count/integrity verification. Its SHA-256 is `6f0b38aa92f547e4d753c5914df669e44a69d9f33985200de905959acf9749bb`. Later runs must create a new destination rather than overwrite either snapshot.
+- The prior verified full-image snapshot `artifacts\test-evidence-phase03-end-to-end-verified-backup.sqlite` contains 28 runs and 85 per-case results. The latest verified snapshot is `artifacts\test-evidence-phase03-documentation-final-verified-backup.sqlite`; it contains 29 runs and 92 per-case results, passed schema-v2 and SQLite integrity checks, and has SHA-256 `3b38c3fb7388171c7dfdfb4a85f69fed3ad93db9033e9edd48c19985f5169995`. Existing snapshots are immutable; later runs must create a new destination.
 - CI may export a portable structured bundle for archival; every bundle must identify the ledger schema and all product/test versions. Do not depend on expiring ephemeral logs as the sole record.
 - Restrict update/delete access to test results. Corrections are additional records linked to the prior record; preserve the original.
 - Record run-level metadata once in `test_runs`, and keep the full per-case result in `test_results`. Preserve artifacts in a controlled location and store references/hashes, not image payloads.

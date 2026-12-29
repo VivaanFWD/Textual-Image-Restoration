@@ -1,6 +1,6 @@
 # Documentation index
 
-**Document set revision:** 2.2  
+**Document set revision:** 2.4
 **Product release:** Not assigned; the product is in planning  
 **Status:** Product design remains in planning; Phase 03 feasibility probing is in progress
 
@@ -43,8 +43,8 @@ This documentation is the baseline product specification. A feature is not consi
 - Local encryption key storage must use a Windows DPAPI-protected key; detailed recovery behavior remains to be designed.
 - Product owner approved the Phase 01 stack: .NET 10 LTS/WPF, ONNX Runtime CPU, OpenCV/OpenCvSharp, SQLite+SQLCipher Community Edition, and Windows DPAPI-protected key material.
 - PP-OCRv6 small detection/recognition ONNX models are pinned Phase 03 candidates with verified file hashes. Their Hugging Face metadata declares Apache-2.0; OCR quality, realistic performance, and independent commercial-use review remain open.
-- Phase 02 has a .NET solution scaffold, generated build manifests, an append-only versioned test-evidence ledger, and a verified SQLCipher native/provider build. The suite's four registered foundation cases passed, including ciphertext/wrong-key checks and verified ledger backup. Earlier attempts remain in the append-only ledger.
-- Phase 03 has hash-verified PP-OCRv6 model/config files, CPU graph probes, and a recognition-only baseline on a 190-image rights-matched HierText subset. Its CTC output mapping is verified against the pinned PaddleOCR training configuration: the final class is space, not an unknown token. The real-image evaluation uses ground-truth word crops and bypasses detection, so it is not end-to-end OCR. See [Phase 03](implementation/phase-03-feasibility-prototype.md) and [Testing and results](testing-and-results.md).
+- Phase 02 has a .NET solution scaffold, generated build manifests, an append-only versioned test-evidence ledger, and a verified SQLCipher native/provider build. Its foundation checks, including ciphertext/wrong-key handling and verified ledger backup, are registered in the passing base suite. Earlier attempts remain in the append-only ledger.
+- Phase 03 has hash-verified PP-OCRv6 model/config files, CPU graph probes, a recognition-only baseline, and a separately versioned full-image detector/recognizer evaluation on the 190-image rights-matched HierText subset. The detector graph has dynamic spatial input; evaluation follows pinned resize/normalization and DB postprocessing. These feasibility measurements are not release gates or production-pipeline claims. The recognizer-only result still uses ground-truth word crops and bypasses detection. The CTC space mapping is verified against pinned PaddleOCR source. See [Phase 03](implementation/phase-03-feasibility-prototype.md) and [Testing and results](testing-and-results.md).
 - The production application database and end-to-end image/OCR pipeline are not implemented. Earlier Phase 02 attempts remain in the append-only test ledger.
 
 ### Open before implementation

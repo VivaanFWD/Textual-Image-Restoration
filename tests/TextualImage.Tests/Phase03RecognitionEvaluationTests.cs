@@ -161,6 +161,203 @@ public sealed class Phase03RecognitionEvaluationTests(ITestOutputHelper output)
         }));
     }
 
+    [Fact]
+    public void DetectorAndRecognizer_EvaluatesFullImages()
+    {
+        var modelRoot = RequiredEnvironmentVariable("TEXTUALIMAGE_PHASE03_MODEL_ROOT");
+        var manifestPath = RequiredEnvironmentVariable("TEXTUALIMAGE_PHASE03_MODEL_MANIFEST");
+        var datasetRoot = RequiredEnvironmentVariable("TEXTUALIMAGE_PHASE03_DATASET_ROOT");
+        using var modelManifest = JsonDocument.Parse(File.ReadAllText(manifestPath));
+        var models = modelManifest.RootElement.GetProperty("models").EnumerateArray().ToArray();
+        var detectorModel = models.Single(candidate => candidate.GetProperty("model_id").GetString() == "pp-ocrv6-small-det");
+        var recognizerModel = models.Single(candidate => candidate.GetProperty("model_id").GetString() == "pp-ocrv6-small-rec");
+        var detectorPreprocessing = modelManifest.RootElement.GetProperty("detector_preprocessing");
+        var detectorPostprocessing = modelManifest.RootElement.GetProperty("detector_postprocessing");
+        Assert.Equal(PpOcrTextDetector.DefaultLimitSideLength, detectorPreprocessing.GetProperty("limit_side_length").GetInt32());
+        Assert.Equal("min", detectorPreprocessing.GetProperty("limit_type").GetString());
+        Assert.Equal(4000, detectorPreprocessing.GetProperty("maximum_side_length").GetInt32());
+        Assert.Equal(32, detectorPreprocessing.GetProperty("resize_alignment").GetInt32());
+        Assert.Equal("paddleocr_det_resize_for_test_default", detectorPreprocessing.GetProperty("strategy").GetString());
+        Assert.Equal(new[] { 0.485f, 0.456f, 0.406f }, detectorPreprocessing.GetProperty("mean").EnumerateArray().Select(value => value.GetSingle()).ToArray());
+        Assert.Equal(new[] { 0.229f, 0.224f, 0.225f }, detectorPreprocessing.GetProperty("std").EnumerateArray().Select(value => value.GetSingle()).ToArray());
+
+        var detectorPath = Path.GetFullPath(Path.Combine(modelRoot, detectorModel.GetProperty("local_path").GetString()!));
+        var recognizerPath = Path.GetFullPath(Path.Combine(modelRoot, recognizerModel.GetProperty("local_path").GetString()!));
+        var recognizerConfigPath = Path.GetFullPath(Path.Combine(modelRoot, "recognizer\\inference.yml"));
+        var characters = LoadCharacters(recognizerConfigPath);
+        var outputMapping = modelManifest.RootElement.GetProperty("recognizer_output_mapping");
+        Assert.Equal(outputMapping.GetProperty("character_dictionary_count").GetInt32(), characters.Count);
+
+        var datasetManifestPath = Path.Combine(datasetRoot, "selected-subset.json");
+        var annotationsPath = Path.Combine(datasetRoot, "test.jsonl.gz");
+        using var datasetManifest = JsonDocument.Parse(File.ReadAllText(datasetManifestPath));
+        var selectedImages = datasetManifest.RootElement.GetProperty("images").EnumerateArray().ToArray();
+        using var annotationsStream = File.OpenRead(annotationsPath);
+        using var annotationsGzip = new GZipStream(annotationsStream, CompressionMode.Decompress);
+        using var annotationsDocument = JsonDocument.Parse(annotationsGzip);
+        var selectedImageIds = selectedImages
+            .Select(image => image.GetProperty("ImageID").GetString()!)
+            .ToHashSet(StringComparer.Ordinal);
+        var annotationsById = annotationsDocument.RootElement.GetProperty("annotations")
+            .EnumerateArray()
+            .Where(item => selectedImageIds.Contains(item.GetProperty("image_id").GetString()!))
+            .ToDictionary(item => item.GetProperty("image_id").GetString()!, item => item);
+        Assert.Equal(selectedImages.Length, annotationsById.Count);
+
+        using var detector = new PpOcrTextDetector(
+            detectorPath,
+            detectorPostprocessing.GetProperty("threshold").GetSingle(),
+            detectorPostprocessing.GetProperty("box_threshold").GetSingle(),
+            detectorPostprocessing.GetProperty("max_candidates").GetInt32(),
+            detectorPostprocessing.GetProperty("unclip_ratio").GetSingle(),
+            intraOpThreads: 4);
+        using var recognizer = new PpOcrRecognizer(recognizerPath, characters, intraOpThreads: 4);
+
+        var metrics = new FullImageMetrics();
+        var detectionLatencyMilliseconds = new List<double>();
+        var recognitionLatencyMilliseconds = new List<double>();
+        var pipelineLatencyMilliseconds = new List<double>();
+        var detectorWarmed = false;
+        var recognizerWarmed = false;
+        var imageCount = 0;
+        foreach (var imageRecord in selectedImages)
+        {
+            var imageId = imageRecord.GetProperty("ImageID").GetString()!;
+            var imagePath = Path.GetFullPath(Path.Combine(datasetRoot, imageRecord.GetProperty("path").GetString()!));
+            using var image = Cv2.ImRead(imagePath, ImreadModes.Color);
+            Assert.False(image.Empty());
+            Assert.Equal(imageRecord.GetProperty("width").GetInt32(), image.Width);
+            Assert.Equal(imageRecord.GetProperty("height").GetInt32(), image.Height);
+
+            var annotation = annotationsById[imageId];
+            var groundTruthLines = new List<GroundTruthLine>();
+            var ignoredPolygons = new List<Point2f[]>();
+            foreach (var paragraph in annotation.GetProperty("paragraphs").EnumerateArray())
+            {
+                foreach (var line in paragraph.GetProperty("lines").EnumerateArray())
+                {
+                    var polygon = ReadVertices(line.GetProperty("vertices"));
+                    var text = line.GetProperty("text").GetString() ?? string.Empty;
+                    if (line.GetProperty("legible").GetBoolean() && !string.IsNullOrWhiteSpace(text))
+                    {
+                        groundTruthLines.Add(new GroundTruthLine(text.Normalize(NormalizationForm.FormC), polygon));
+                    }
+                    else
+                    {
+                        ignoredPolygons.Add(polygon);
+                    }
+                }
+            }
+
+            IReadOnlyList<PpOcrDetection>? warmupDetections = null;
+            if (!detectorWarmed)
+            {
+                warmupDetections = detector.Detect(image);
+                detector.Detect(image);
+                detectorWarmed = true;
+            }
+
+            if (!recognizerWarmed)
+            {
+                warmupDetections ??= detector.Detect(image);
+                foreach (var detection in warmupDetections)
+                {
+                    using var crop = CreateWordCrop(image, detection.Points);
+                    if (crop.Empty())
+                    {
+                        continue;
+                    }
+
+                    var warmupInput = PrepareRecognizerInput(crop);
+                    recognizer.Recognize(warmupInput);
+                    recognizer.Recognize(warmupInput);
+                    recognizerWarmed = true;
+                    break;
+                }
+            }
+
+            var pipelineTimer = Stopwatch.StartNew();
+            var detectionTimer = Stopwatch.StartNew();
+            var detections = detector.Detect(image);
+            detectionTimer.Stop();
+            detectionLatencyMilliseconds.Add(detectionTimer.Elapsed.TotalMilliseconds);
+
+            var recognizedLines = new List<RecognizedLine>(detections.Count);
+            foreach (var detection in detections)
+            {
+                using var crop = CreateWordCrop(image, detection.Points);
+                if (crop.Empty())
+                {
+                    recognizedLines.Add(new RecognizedLine(detection.Points, string.Empty));
+                    continue;
+                }
+
+                var input = PrepareRecognizerInput(crop);
+                var recognitionTimer = Stopwatch.StartNew();
+                var text = recognizer.Recognize(input);
+                recognitionTimer.Stop();
+                recognitionLatencyMilliseconds.Add(recognitionTimer.Elapsed.TotalMilliseconds);
+                recognizedLines.Add(new RecognizedLine(detection.Points, text.Normalize(NormalizationForm.FormC)));
+            }
+
+            pipelineTimer.Stop();
+            pipelineLatencyMilliseconds.Add(pipelineTimer.Elapsed.TotalMilliseconds);
+            metrics.Add(groundTruthLines, ignoredPolygons, recognizedLines, iouThreshold: 0.5);
+            imageCount++;
+        }
+
+        Assert.True(detectorWarmed, "The selected images did not complete detector warmup.");
+        Assert.True(recognizerWarmed, "The selected images contained no detector crop for recognizer warmup.");
+        Assert.Equal(selectedImages.Length, imageCount);
+        Assert.True(metrics.GroundTruthLineCount > 0, "The selected images contained no eligible ground-truth text lines.");
+        detectionLatencyMilliseconds.Sort();
+        recognitionLatencyMilliseconds.Sort();
+        pipelineLatencyMilliseconds.Sort();
+        using var process = Process.GetCurrentProcess();
+        process.Refresh();
+
+        output.WriteLine(JsonSerializer.Serialize(new
+        {
+            evaluation_id = "phase03-detector-recognizer-full-image",
+            evaluation_version = "0.1.0",
+            evaluation_scope = "full_image_detection_and_recognition",
+            dataset_id = datasetManifest.RootElement.GetProperty("dataset_id").GetString(),
+            dataset_version = datasetManifest.RootElement.GetProperty("subset_version").GetString(),
+            selected_subset_sha256 = datasetManifest.RootElement.GetProperty("subset_content_sha256").GetString(),
+            annotation_sha256 = datasetManifest.RootElement.GetProperty("annotation_file").GetProperty("sha256").GetString(),
+            image_count = imageCount,
+            detector_id = detectorModel.GetProperty("model_id").GetString(),
+            detector_revision = detectorModel.GetProperty("revision").GetString(),
+            detector_sha256 = ModelFeasibilityProbe.ComputeSha256(detectorPath),
+            detector_preprocessing = detectorPreprocessing,
+            detector_postprocessing = detectorPostprocessing,
+            recognizer_id = recognizerModel.GetProperty("model_id").GetString(),
+            recognizer_revision = recognizerModel.GetProperty("revision").GetString(),
+            recognizer_sha256 = ModelFeasibilityProbe.ComputeSha256(recognizerPath),
+            recognizer_ctc_space_class_index = outputMapping.GetProperty("space_class_index").GetInt32(),
+            runtime = "Microsoft.ML.OnnxRuntime 1.32.0 CPU",
+            iou_threshold = 0.5,
+            metrics = metrics.ToReport(),
+            detection_latency_ms = new
+            {
+                median = Percentile(detectionLatencyMilliseconds, 0.5),
+                p95 = Percentile(detectionLatencyMilliseconds, 0.95)
+            },
+            recognition_latency_ms = new
+            {
+                median = Percentile(recognitionLatencyMilliseconds, 0.5),
+                p95 = Percentile(recognitionLatencyMilliseconds, 0.95)
+            },
+            pipeline_latency_ms_per_image = new
+            {
+                median = Percentile(pipelineLatencyMilliseconds, 0.5),
+                p95 = Percentile(pipelineLatencyMilliseconds, 0.95)
+            },
+            process_working_set_bytes = process.WorkingSet64,
+            process_peak_working_set_bytes = process.PeakWorkingSet64
+        }));
+    }
+
     private static IReadOnlyList<string> LoadCharacters(string configPath)
     {
         using var reader = File.OpenText(configPath);
@@ -176,9 +373,12 @@ public sealed class Phase03RecognitionEvaluationTests(ITestOutputHelper output)
 
     private static Mat CreateWordCrop(Mat image, JsonElement vertices)
     {
-        var points = vertices.EnumerateArray()
-            .Select(point => new Point2f(point[0].GetSingle(), point[1].GetSingle()))
-            .ToArray();
+        return CreateWordCrop(image, ReadVertices(vertices));
+    }
+
+    private static Mat CreateWordCrop(Mat image, IReadOnlyList<Point2f> vertices)
+    {
+        var points = vertices.ToArray();
         if (points.Length < 4)
         {
             return new Mat();
@@ -212,6 +412,19 @@ public sealed class Phase03RecognitionEvaluationTests(ITestOutputHelper output)
         }
 
         return crop;
+    }
+
+    private static Point2f[] ReadVertices(JsonElement vertices)
+    {
+        var points = vertices.EnumerateArray()
+            .Select(point => new Point2f(point[0].GetSingle(), point[1].GetSingle()))
+            .ToArray();
+        if (points.Length < 3)
+        {
+            throw new InvalidDataException("A pinned text polygon has fewer than three vertices.");
+        }
+
+        return points;
     }
 
     private static Point2f[] OrderCorners(Point2f[] points)
@@ -268,7 +481,242 @@ public sealed class Phase03RecognitionEvaluationTests(ITestOutputHelper output)
     private static string RequiredEnvironmentVariable(string name)
     {
         return Environment.GetEnvironmentVariable(name)
-            ?? throw new InvalidOperationException($"Set {name} by running scripts\\Test.ps1 -Phase03RealImages.");
+            ?? throw new InvalidOperationException($"Set {name} by running scripts\\Test.ps1 -Phase03RealImages or -Phase03EndToEnd.");
+    }
+
+    private sealed record GroundTruthLine(string Text, Point2f[] Points);
+
+    private sealed record RecognizedLine(Point2f[] Points, string Text);
+
+    private sealed class FullImageMetrics
+    {
+        private int truePositiveCount;
+        private int falsePositiveCount;
+        private int falseNegativeCount;
+        private int ignoredDetectionCount;
+        private int matchedLineCount;
+        private int matchedLineExactCount;
+        private int endToEndLineExactCount;
+        private int totalEditDistance;
+        private int totalGroundTruthCharacters;
+
+        public int GroundTruthLineCount { get; private set; }
+
+        public void Add(
+            IReadOnlyList<GroundTruthLine> groundTruth,
+            IReadOnlyList<Point2f[]> ignoredPolygons,
+            IReadOnlyList<RecognizedLine> detections,
+            double iouThreshold)
+        {
+            GroundTruthLineCount += groundTruth.Count;
+            var candidates = new List<(int GroundTruthIndex, int DetectionIndex, double IntersectionOverUnion)>();
+            for (var groundTruthIndex = 0; groundTruthIndex < groundTruth.Count; groundTruthIndex++)
+            {
+                for (var detectionIndex = 0; detectionIndex < detections.Count; detectionIndex++)
+                {
+                    var iou = PolygonIntersectionOverUnion(groundTruth[groundTruthIndex].Points, detections[detectionIndex].Points);
+                    if (iou >= iouThreshold)
+                    {
+                        candidates.Add((groundTruthIndex, detectionIndex, iou));
+                    }
+                }
+            }
+
+            candidates.Sort((left, right) => right.IntersectionOverUnion.CompareTo(left.IntersectionOverUnion));
+            var matchedGroundTruth = new bool[groundTruth.Count];
+            var matchedDetections = new bool[detections.Count];
+            var detectionForGroundTruth = Enumerable.Repeat(-1, groundTruth.Count).ToArray();
+            foreach (var candidate in candidates)
+            {
+                if (matchedGroundTruth[candidate.GroundTruthIndex] || matchedDetections[candidate.DetectionIndex])
+                {
+                    continue;
+                }
+
+                matchedGroundTruth[candidate.GroundTruthIndex] = true;
+                matchedDetections[candidate.DetectionIndex] = true;
+                detectionForGroundTruth[candidate.GroundTruthIndex] = candidate.DetectionIndex;
+            }
+
+            truePositiveCount += matchedGroundTruth.Count(matched => matched);
+            falseNegativeCount += matchedGroundTruth.Count(matched => !matched);
+            for (var detectionIndex = 0; detectionIndex < detections.Count; detectionIndex++)
+            {
+                if (matchedDetections[detectionIndex])
+                {
+                    continue;
+                }
+
+                var overlapsIgnoredPolygon = ignoredPolygons.Any(polygon =>
+                    PolygonIntersectionOverUnion(polygon, detections[detectionIndex].Points) >= iouThreshold);
+                if (overlapsIgnoredPolygon)
+                {
+                    ignoredDetectionCount++;
+                }
+                else
+                {
+                    falsePositiveCount++;
+                }
+            }
+
+            for (var groundTruthIndex = 0; groundTruthIndex < groundTruth.Count; groundTruthIndex++)
+            {
+                var target = ToRunes(groundTruth[groundTruthIndex].Text);
+                var detectionIndex = detectionForGroundTruth[groundTruthIndex];
+                var prediction = detectionIndex >= 0
+                    ? detections[detectionIndex].Text
+                    : string.Empty;
+                var actual = ToRunes(prediction);
+                var editDistance = CalculateEditDistance(target, actual);
+                totalEditDistance += editDistance;
+                totalGroundTruthCharacters += target.Length;
+
+                if (string.Equals(groundTruth[groundTruthIndex].Text, prediction, StringComparison.Ordinal))
+                {
+                    endToEndLineExactCount++;
+                    if (detectionIndex >= 0)
+                    {
+                        matchedLineExactCount++;
+                    }
+                }
+
+                if (detectionIndex >= 0)
+                {
+                    matchedLineCount++;
+                }
+            }
+        }
+
+        public object ToReport()
+        {
+            var precision = truePositiveCount + falsePositiveCount == 0
+                ? 0
+                : (double)truePositiveCount / (truePositiveCount + falsePositiveCount);
+            var recall = GroundTruthLineCount == 0
+                ? 0
+                : (double)truePositiveCount / GroundTruthLineCount;
+            var f1 = precision + recall == 0 ? 0 : 2 * precision * recall / (precision + recall);
+
+            return new
+            {
+                ground_truth_lines = GroundTruthLineCount,
+                true_positives = truePositiveCount,
+                false_positives = falsePositiveCount,
+                false_negatives = falseNegativeCount,
+                ignored_detections = ignoredDetectionCount,
+                detection_precision = precision,
+                detection_recall = recall,
+                detection_f1 = f1,
+                end_to_end_line_exact_match_rate = GroundTruthLineCount == 0
+                    ? 0
+                    : (double)endToEndLineExactCount / GroundTruthLineCount,
+                matched_line_exact_match_rate = matchedLineCount == 0
+                    ? 0
+                    : (double)matchedLineExactCount / matchedLineCount,
+                end_to_end_character_error_rate = totalGroundTruthCharacters == 0
+                    ? 0
+                    : (double)totalEditDistance / totalGroundTruthCharacters
+            };
+        }
+
+        private static Rune[] ToRunes(string value) => value.EnumerateRunes().ToArray();
+
+        private static int CalculateEditDistance(IReadOnlyList<Rune> expected, IReadOnlyList<Rune> actual)
+        {
+            var previous = Enumerable.Range(0, actual.Count + 1).ToArray();
+            var current = new int[actual.Count + 1];
+            for (var expectedIndex = 1; expectedIndex <= expected.Count; expectedIndex++)
+            {
+                current[0] = expectedIndex;
+                for (var actualIndex = 1; actualIndex <= actual.Count; actualIndex++)
+                {
+                    var substitution = previous[actualIndex - 1] +
+                        (expected[expectedIndex - 1] == actual[actualIndex - 1] ? 0 : 1);
+                    current[actualIndex] = Math.Min(
+                        Math.Min(previous[actualIndex] + 1, current[actualIndex - 1] + 1),
+                        substitution);
+                }
+
+                (previous, current) = (current, previous);
+            }
+
+            return previous[actual.Count];
+        }
+
+        private static double PolygonIntersectionOverUnion(IReadOnlyList<Point2f> first, IReadOnlyList<Point2f> second)
+        {
+            var firstArea = Math.Abs(SignedArea(first));
+            var secondArea = Math.Abs(SignedArea(second));
+            if (firstArea <= 0 || secondArea <= 0)
+            {
+                return 0;
+            }
+
+            var intersectionArea = IntersectionArea(first, second);
+            var unionArea = firstArea + secondArea - intersectionArea;
+            return unionArea <= 0 ? 0 : intersectionArea / unionArea;
+        }
+
+        private static double IntersectionArea(IReadOnlyList<Point2f> subject, IReadOnlyList<Point2f> clip)
+        {
+            var output = subject.ToList();
+            var orientation = SignedArea(clip) >= 0 ? 1.0 : -1.0;
+            for (var edgeIndex = 0; edgeIndex < clip.Count && output.Count > 0; edgeIndex++)
+            {
+                var edgeStart = clip[edgeIndex];
+                var edgeEnd = clip[(edgeIndex + 1) % clip.Count];
+                var input = output;
+                output = new List<Point2f>();
+                var previous = input[^1];
+                var previousDistance = orientation * Cross(edgeStart, edgeEnd, previous);
+                foreach (var current in input)
+                {
+                    var currentDistance = orientation * Cross(edgeStart, edgeEnd, current);
+                    var previousInside = previousDistance >= -1e-5;
+                    var currentInside = currentDistance >= -1e-5;
+                    if (previousInside != currentInside)
+                    {
+                        var denominator = previousDistance - currentDistance;
+                        if (Math.Abs(denominator) > 1e-12)
+                        {
+                            var fraction = previousDistance / denominator;
+                            output.Add(new Point2f(
+                                (float)(previous.X + ((current.X - previous.X) * fraction)),
+                                (float)(previous.Y + ((current.Y - previous.Y) * fraction))));
+                        }
+                    }
+
+                    if (currentInside)
+                    {
+                        output.Add(current);
+                    }
+
+                    previous = current;
+                    previousDistance = currentDistance;
+                }
+            }
+
+            return output.Count < 3 ? 0 : Math.Abs(SignedArea(output));
+        }
+
+        private static double SignedArea(IReadOnlyList<Point2f> polygon)
+        {
+            var area = 0.0;
+            for (var index = 0; index < polygon.Count; index++)
+            {
+                var current = polygon[index];
+                var next = polygon[(index + 1) % polygon.Count];
+                area += (current.X * next.Y) - (next.X * current.Y);
+            }
+
+            return area / 2.0;
+        }
+
+        private static double Cross(Point2f start, Point2f end, Point2f point)
+        {
+            return ((end.X - start.X) * (point.Y - start.Y)) -
+                ((end.Y - start.Y) * (point.X - start.X));
+        }
     }
 
     private sealed class WordMetrics

@@ -1,0 +1,12 @@
+{
+  "suite_name": "TextualImage.Phase03EndToEnd",
+  "suite_version": "0.1.0",
+  "cases": [
+    {
+      "test_id": "TextualImage.Tests.Phase03RecognitionEvaluationTests.DetectorAndRecognizer_EvaluatesFullImages",
+      "test_case_version": "1.0",
+      "requirement_ids": ["FR-03"],
+      "expected_summary": "Run the pinned CPU detector and recognizer on the rights-matched full-image subset; record one-to-one line detection and end-to-end recognition metrics without OCR text."
+    }
+  ]
+}
