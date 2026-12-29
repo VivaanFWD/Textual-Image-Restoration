@@ -1,0 +1,12 @@
+{
+  "suite_name": "TextualImage.Phase03RealImages",
+  "suite_version": "0.2.0",
+  "cases": [
+    {
+      "test_id": "TextualImage.Tests.Phase03RecognitionEvaluationTests.Recognizer_EvaluatesLicensedGroundTruthWordCrops",
+      "test_case_version": "2.0",
+      "requirement_ids": ["FR-03"],
+      "expected_summary": "Run the pinned CPU recognizer with the verified CTC space-class mapping on per-image rights-matched HierText word crops and persist aggregate metrics without recording OCR text."
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite.Core" />
+    <PackageReference Include="SQLitePCLRaw.provider.sqlcipher" />
+  </ItemGroup>
+
+  <Target Name="CopySqlCipherNativeDependencies" AfterTargets="Build">
+    <PropertyGroup>
+      <SqlCipherBinDirectory Condition="'$(SqlCipherBinDirectory)' == ''">$(MSBuildThisFileDirectory)..\..\eng\sqlcipher\vcpkg_installed\x64-windows\bin</SqlCipherBinDirectory>
+    </PropertyGroup>
+    <Error Condition="!Exists('$(SqlCipherBinDirectory)\sqlcipher.dll')" Text="Build SQLCipher first with eng\Build-SqlCipher.ps1." />
+    <Error Condition="!Exists('$(SqlCipherBinDirectory)\..\textualimage-sqlcipher-build-info.json')" Text="The SQLCipher native build provenance is missing; rerun eng\Build-SqlCipher.ps1." />
+    <ItemGroup>
+      <SqlCipherRuntimeFiles Include="$(SqlCipherBinDirectory)\sqlcipher.dll" />
+      <SqlCipherRuntimeFiles Include="$(SqlCipherBinDirectory)\libcrypto-3-x64.dll" />
+      <SqlCipherRuntimeFiles Include="$(SqlCipherBinDirectory)\libssl-3-x64.dll" />
+    </ItemGroup>
+    <Copy SourceFiles="@(SqlCipherRuntimeFiles)" DestinationFolder="$(TargetDir)" SkipUnchangedFiles="true" />
+  </Target>
+
+</Project>

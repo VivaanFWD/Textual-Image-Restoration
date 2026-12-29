@@ -1,0 +1,10 @@
+{
+  "name": "textualimage-sqlcipher-build",
+  "version-string": "1.0.0",
+  "dependencies": [
+    {
+      "name": "sqlcipher",
+      "features": ["tool"]
+    }
+  ]
+}

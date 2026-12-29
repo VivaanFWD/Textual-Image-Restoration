@@ -1,0 +1,5 @@
+<Project>
+  <Target Name="WriteTextualImageVersionManifest" AfterTargets="Build">
+    <Exec Command="powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildThisFileDirectory)eng\Write-VersionManifest.ps1&quot; -RepositoryRoot &quot;$(MSBuildThisFileDirectory).&quot; -OutputPath &quot;$(TargetDir)version-manifest.json&quot; -ApplicationVersion &quot;$(ApplicationVersion)&quot; -ApiProtocolVersion &quot;$(ApiProtocolVersion)&quot; -DatabaseSchemaVersion &quot;$(DatabaseSchemaVersion)&quot; -DocumentSetRevision &quot;$(DocumentSetRevision)&quot;" />
+  </Target>
+</Project>

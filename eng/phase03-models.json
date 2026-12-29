@@ -1,0 +1,65 @@
+{
+  "schema_version": "1",
+  "model_set_id": "phase03-pp-ocrv6-small-onnx",
+  "candidate_status": "feasibility_only",
+  "runtime": {
+    "package": "Microsoft.ML.OnnxRuntime",
+    "version": "1.32.0",
+    "execution_provider": "CPU"
+  },
+  "configuration_files": [
+    {
+      "config_id": "pp-ocrv6-small-det-inference",
+      "repository": "PaddlePaddle/PP-OCRv6_small_det_onnx",
+      "revision": "28fe5895c24fd108c19eb3e8479f4ab385fbfc62",
+      "file": "inference.yml",
+      "local_path": "detector\\inference.yml",
+      "sha256": "193f435274bf9f0b5f71a929bbfbcf148282df7e633b34e7c373e8f44741b516"
+    },
+    {
+      "config_id": "pp-ocrv6-small-rec-inference",
+      "repository": "PaddlePaddle/PP-OCRv6_small_rec_onnx",
+      "revision": "b8f84f0b80c529de40b4fbb3544b84fa7233a513",
+      "file": "inference.yml",
+      "local_path": "recognizer\\inference.yml",
+      "sha256": "ab078671bb49f06228eadccd34f1bb501e157f7a047095ffb943ba81512c77d1"
+    }
+  ],
+  "recognizer_output_mapping": {
+    "source_repository": "PaddlePaddle/PaddleOCR",
+    "source_revision": "b03f46425e8ff4442b268ce449e3eef758146cd4",
+    "configuration_file": "configs/rec/PP-OCRv6/PP-OCRv6_small_rec.yml",
+    "decoder_file": "ppocr/postprocess/rec_postprocess.py",
+    "decoder_revision": "fa30849b01ef78073c775cccb6c29bb43415cf3e",
+    "character_dictionary_count": 18708,
+    "use_space_char": true,
+    "blank_class_index": 0,
+    "space_class_index": 18709
+  },
+  "models": [
+    {
+      "model_id": "pp-ocrv6-small-det",
+      "repository": "PaddlePaddle/PP-OCRv6_small_det_onnx",
+      "revision": "28fe5895c24fd108c19eb3e8479f4ab385fbfc62",
+      "license_metadata": "Apache-2.0",
+      "file": "inference.onnx",
+      "sha256": "d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e",
+      "size_bytes": 9880512,
+      "input_shape_nchw": [1, 3, 736, 736],
+      "local_path": "detector\\inference.onnx",
+      "model_card": "https://huggingface.co/PaddlePaddle/PP-OCRv6_small_det_onnx/tree/28fe5895c24fd108c19eb3e8479f4ab385fbfc62"
+    },
+    {
+      "model_id": "pp-ocrv6-small-rec",
+      "repository": "PaddlePaddle/PP-OCRv6_small_rec_onnx",
+      "revision": "b8f84f0b80c529de40b4fbb3544b84fa7233a513",
+      "license_metadata": "Apache-2.0",
+      "file": "inference.onnx",
+      "sha256": "5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634",
+      "size_bytes": 21159378,
+      "input_shape_nchw": [1, 3, 48, 320],
+      "local_path": "recognizer\\inference.onnx",
+      "model_card": "https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx/tree/b8f84f0b80c529de40b4fbb3544b84fa7233a513"
+    }
+  ]
+}

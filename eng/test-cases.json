@@ -1,0 +1,42 @@
+{
+  "suite_name": "TextualImage.Tests",
+  "suite_version": "0.5.0",
+  "cases": [
+    {
+      "test_id": "TextualImage.Tests.BuildManifestTests.Parse_RequiresVersionAndProvenanceFields",
+      "test_case_version": "1.0",
+      "requirement_ids": ["FR-10"],
+      "expected_summary": "Parse the complete version manifest and preserve its version/provenance fields."
+    },
+    {
+      "test_id": "TextualImage.Tests.BuildManifestTests.Parse_RejectsMissingRequiredVersionFields",
+      "test_case_version": "1.0",
+      "requirement_ids": ["FR-10"],
+      "expected_summary": "Reject a manifest that omits required version/provenance fields."
+    },
+    {
+      "test_id": "TextualImage.Tests.TestEvidenceImporterTests.Import_PersistsOutcomesAndAppendsReruns",
+      "test_case_version": "1.1",
+      "requirement_ids": ["FR-11"],
+      "expected_summary": "Persist per-case outcomes with build provenance, append reruns, and create a verified immutable ledger backup."
+    },
+    {
+      "test_id": "TextualImage.Tests.SqlCipherProviderTests.SqlCipher_EncryptsNativeDatabaseAndRejectsWrongKey",
+      "test_case_version": "1.0",
+      "requirement_ids": ["FR-09"],
+      "expected_summary": "Use SQLCipher 4.6.1 with SQLitePCLRaw provider 3.0.5; verify ciphertext at rest, correct-key persistence, and incorrect-key rejection."
+    },
+    {
+      "test_id": "TextualImage.Tests.ModelFeasibilityProbeTests.RunCpu_RejectsOversizedInputBeforeModelLoading",
+      "test_case_version": "1.0",
+      "requirement_ids": ["FR-07"],
+      "expected_summary": "Reject a feasibility tensor above the explicit allocation bound before loading or allocating model input data."
+    },
+    {
+      "test_id": "TextualImage.Tests.PpOcrRecognizerTests.DecodeCtcGreedy_CollapsesRepeatsButResetsAfterBlank_AndMapsSpaceClass",
+      "test_case_version": "2.0",
+      "requirement_ids": ["FR-03"],
+      "expected_summary": "Greedy CTC decoding collapses adjacent duplicate classes, preserves repeats across blanks, and maps the pinned PP-OCRv6 space class."
+    }
+  ]
+}

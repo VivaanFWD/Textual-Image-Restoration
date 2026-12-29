@@ -1,0 +1,17 @@
+{
+  "schema_version": "1",
+  "dataset_id": "hiertext-test-licensed-subset",
+  "subset_version": "0.1.0",
+  "rights_status": "per_image_metadata_matched_subset",
+  "annotation_file": {
+    "local_path": "test.jsonl.gz",
+    "sha256": "8a8f6cb6dd706b457b822634e9f19b7f51cc9813729d57401a3bb6ea45abd438",
+    "license": "CC BY-SA 4.0"
+  },
+  "subset_manifest": {
+    "local_path": "selected-subset.json",
+    "sha256": "c3ade17f1227866cec65e95cf55d488014137b1637576c8b71d319ffcc522c7c",
+    "content_sha256": "aa80d02173aac4a0e18636dbf869abf93cff4d66079f96f9f54a20135d3c6d0f",
+    "image_count": 190
+  }
+}

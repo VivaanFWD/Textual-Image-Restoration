@@ -1,0 +1,12 @@
+<Project>
+  <PropertyGroup>
+    <ApplicationVersion>0.1.0</ApplicationVersion>
+    <ApiProtocolVersion>1.0</ApiProtocolVersion>
+    <DatabaseSchemaVersion>0</DatabaseSchemaVersion>
+    <DocumentSetRevision>2.2</DocumentSetRevision>
+    <Version>$(ApplicationVersion)</Version>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <Deterministic>true</Deterministic>
+    <ContinuousIntegrationBuild Condition="'$(CI)' == 'true'">true</ContinuousIntegrationBuild>
+  </PropertyGroup>
+</Project>

@@ -1,0 +1,18 @@
+{
+  "suite_name": "TextualImage.Phase03",
+  "suite_version": "0.1.0",
+  "cases": [
+    {
+      "test_id": "TextualImage.Tests.Phase03ModelProbeTests.Detector_LoadsAndRunsOnCpu_WithPinnedModel",
+      "test_case_version": "1.0",
+      "requirement_ids": ["FR-03"],
+      "expected_summary": "Load the pinned PP-OCRv6 small detector with ONNX Runtime CPU and record bounded inference compatibility/performance measurements."
+    },
+    {
+      "test_id": "TextualImage.Tests.Phase03ModelProbeTests.Recognizer_LoadsAndRunsOnCpu_WithPinnedModel",
+      "test_case_version": "1.0",
+      "requirement_ids": ["FR-03"],
+      "expected_summary": "Load the pinned PP-OCRv6 small recognizer with ONNX Runtime CPU and record bounded inference compatibility/performance measurements."
+    }
+  ]
+}
